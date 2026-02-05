@@ -1,0 +1,184 @@
+# Canary Deployment Configuration for Backend Service
+# This demonstrates progressive delivery with Istio
+
+# Step 1: Deploy new version (v2) alongside existing version (v1)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend-v2
+  labels:
+    app: backend
+    version: v2
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: backend
+      version: v2
+  template:
+    metadata:
+      labels:
+        app: backend
+        version: v2
+    spec:
+      containers:
+      - name: backend
+        image: nginx:alpine
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: DATABASE_HOST
+          value: "database"
+        - name: DATABASE_PORT
+          value: "5432"
+        - name: DATABASE_NAME
+          value: "sre_lab_db"
+        - name: DATABASE_USER
+          value: "sre_user"
+        - name: DATABASE_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: database-secret
+              key: password
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: backend-config-v2
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backend-config-v2
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        server_name _;
+        
+        location /health {
+            access_log off;
+            return 200 "healthy\n";
+            add_header Content-Type text/plain;
+        }
+        
+        location /ready {
+            access_log off;
+            return 200 "ready\n";
+            add_header Content-Type text/plain;
+        }
+        
+        location /api {
+            return 200 '{"status":"ok","service":"backend","version":"v2"}\n';
+            add_header Content-Type application/json;
+        }
+        
+        location / {
+            return 200 "Backend Service v2\n";
+            add_header Content-Type text/plain;
+        }
+    }
+
+---
+# VirtualService for Canary Traffic Splitting
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: backend-canary
+  namespace: default
+spec:
+  hosts:
+  - backend
+  http:
+  - match:
+    - headers:
+        canary:
+          exact: "true"
+    route:
+    - destination:
+        host: backend
+        subset: v2
+      weight: 100
+  - route:
+    - destination:
+        host: backend
+        subset: v1
+      weight: 90
+    - destination:
+        host: backend
+        subset: v2
+      weight: 10
+    # Progressive rollout configuration
+    # Phase 1: 10% traffic to v2
+    # Phase 2: 25% traffic to v2 (update weight to 25)
+    # Phase 3: 50% traffic to v2 (update weight to 50)
+    # Phase 4: 100% traffic to v2 (update weight to 100)
+
+---
+# ServiceMonitor for Canary Health Metrics
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canary-health-metrics
+  namespace: observability
+data:
+  canary-metrics.yaml: |
+    # Metrics to monitor during canary deployment
+    metrics:
+      - name: error_rate_v2
+        query: |
+          sum(rate(istio_requests_total{
+            destination_service_name="backend",
+            destination_service_namespace="default",
+            destination_version="v2",
+            response_code=~"5.."
+          }[5m]))
+          /
+          sum(rate(istio_requests_total{
+            destination_service_name="backend",
+            destination_service_namespace="default",
+            destination_version="v2"
+          }[5m]))
+        threshold: 0.01  # 1% error rate threshold
+    
+      - name: latency_p95_v2
+        query: |
+          histogram_quantile(0.95,
+            sum(rate(istio_request_duration_milliseconds_bucket{
+              destination_service_name="backend",
+              destination_service_namespace="default",
+              destination_version="v2"
+            }[5m])) by (le)
+          )
+        threshold: 300  # 300ms latency threshold
+    
+      - name: request_rate_v2
+        query: |
+          sum(rate(istio_requests_total{
+            destination_service_name="backend",
+            destination_service_namespace="default",
+            destination_version="v2"
+          }[5m]))

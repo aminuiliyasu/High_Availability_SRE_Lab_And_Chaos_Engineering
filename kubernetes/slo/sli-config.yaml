@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sli-config
+  namespace: observability
+data:
+  availability-sli.yaml: |
+    # Availability SLI Configuration
+    # Target: 99.9% availability (0.1% error budget)
+    
+    # SLI Definition: Successful requests / Total requests
+    # Measurement Window: 30-day rolling window
+    # Error Budget: 43.2 minutes per month
+    
+    sli_queries:
+      total_requests: |
+        sum(rate(istio_requests_total{
+          destination_service_namespace="default",
+          destination_service_name=~"frontend|backend"
+        }[5m]))
+      
+      successful_requests: |
+        sum(rate(istio_requests_total{
+          destination_service_namespace="default",
+          destination_service_name=~"frontend|backend",
+          response_code!~"5.."
+        }[5m]))
+      
+      availability: |
+        (
+          sum(rate(istio_requests_total{
+            destination_service_namespace="default",
+            destination_service_name=~"frontend|backend",
+            response_code!~"5.."
+          }[5m]))
+          /
+          sum(rate(istio_requests_total{
+            destination_service_namespace="default",
+            destination_service_name=~"frontend|backend"
+          }[5m]))
+        ) * 100
+    
+    slo_target: 99.9
+    error_budget: 0.1
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: latency-sli-config
+  namespace: observability
+data:
+  latency-sli.yaml: |
+    # Latency SLI Configuration
+    # Target: 95% of requests complete in < 200ms
+    
+    sli_queries:
+      p95_latency: |
+        histogram_quantile(0.95,
+          sum(rate(istio_request_duration_milliseconds_bucket{
+            destination_service_namespace="default",
+            destination_service_name=~"frontend|backend"
+          }[5m])) by (le)
+        )
+      
+      requests_below_threshold: |
+        sum(rate(istio_request_duration_milliseconds_bucket{
+          destination_service_namespace="default",
+          destination_service_name=~"frontend|backend",
+          le="200"
+        }[5m]))
+      
+      total_requests: |
+        sum(rate(istio_request_duration_milliseconds_count{
+          destination_service_namespace="default",
+          destination_service_name=~"frontend|backend"
+        }[5m]))
+    
+    slo_target: 95.0
+    latency_threshold_ms: 200
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: error-rate-sli-config
+  namespace: observability
+data:
+  error-rate-sli.yaml: |
+    # Error Rate SLI Configuration
+    # Target: Error rate < 0.1%
+    
+    sli_queries:
+      total_requests: |
+        sum(rate(istio_requests_total{
+          destination_service_namespace="default",
+          destination_service_name=~"frontend|backend"
+        }[5m]))
+      
+      error_requests: |
+        sum(rate(istio_requests_total{
+          destination_service_namespace="default",
+          destination_service_name=~"frontend|backend",
+          response_code=~"5.."
+        }[5m]))
+      
+      error_rate: |
+        (
+          sum(rate(istio_requests_total{
+            destination_service_namespace="default",
+            destination_service_name=~"frontend|backend",
+            response_code=~"5.."
+          }[5m]))
+          /
+          sum(rate(istio_requests_total{
+            destination_service_namespace="default",
+            destination_service_name=~"frontend|backend"
+          }[5m]))
+        ) * 100
+    
+    slo_target: 0.1

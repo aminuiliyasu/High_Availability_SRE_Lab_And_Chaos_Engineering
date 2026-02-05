@@ -1,0 +1,164 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+    tier: frontend
+    version: v1
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+        tier: frontend
+        version: v1
+    spec:
+      containers:
+      - name: frontend
+        image: nginx:alpine
+        ports:
+        - containerPort: 80
+          name: http
+        env:
+        - name: BACKEND_URL
+          value: "http://backend"
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "50m"
+          limits:
+            memory: "128Mi"
+            cpu: "100m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 80
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: frontend-config
+      initContainers:
+      - name: wait-for-backend
+        image: busybox:1.35
+        command: ['sh', '-c', 'until nc -z backend 80; do echo waiting for backend; sleep 2; done;']
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-config
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+        
+        location /health {
+            access_log off;
+            return 200 "healthy\n";
+            add_header Content-Type text/plain;
+        }
+        
+        location /ready {
+            access_log off;
+            return 200 "ready\n";
+            add_header Content-Type text/plain;
+        }
+        
+        location /api {
+            proxy_pass http://backend/api;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+        }
+        
+        location / {
+            root /usr/share/nginx/html;
+            index index.html;
+            try_files $uri $uri/ /index.html;
+        }
+    }
+  index.html: |
+    <!DOCTYPE html>
+    <html>
+    <head>
+        <title>SRE Lab - High Availability Demo</title>
+        <style>
+            body { font-family: Arial, sans-serif; margin: 40px; background: #f5f5f5; }
+            .container { max-width: 800px; margin: 0 auto; background: white; padding: 30px; border-radius: 8px; }
+            h1 { color: #333; }
+            .status { padding: 10px; margin: 10px 0; border-radius: 4px; }
+            .healthy { background: #d4edda; color: #155724; }
+            .info { background: #d1ecf1; color: #0c5460; padding: 15px; margin: 10px 0; border-radius: 4px; }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <h1>🚀 High-Availability SRE Lab</h1>
+            <div class="status healthy">✅ System Status: Healthy</div>
+            <div class="info">
+                <h3>Architecture:</h3>
+                <ul>
+                    <li>Frontend Service (This page)</li>
+                    <li>Backend Service (API Layer)</li>
+                    <li>Database Service (PostgreSQL)</li>
+                </ul>
+                <h3>Features:</h3>
+                <ul>
+                    <li>Istio Service Mesh with mTLS</li>
+                    <li>Prometheus, Grafana, Loki Observability</li>
+                    <li>Chaos Engineering with Chaos Mesh</li>
+                    <li>Canary Deployments</li>
+                    <li>SLI/SLO Monitoring (99.9% availability target)</li>
+                </ul>
+            </div>
+            <button onclick="fetchAPI()">Test Backend API</button>
+            <div id="api-result"></div>
+        </div>
+        <script>
+            async function fetchAPI() {
+                try {
+                    const response = await fetch('/api');
+                    const data = await response.json();
+                    document.getElementById('api-result').innerHTML = 
+                        '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+                } catch (error) {
+                    document.getElementById('api-result').innerHTML = 
+                        '<p style="color: red;">Error: ' + error.message + '</p>';
+                }
+            }
+        </script>
+    </body>
+    </html>
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  type: LoadBalancer
+  ports:
+  - port: 80
+    targetPort: 80
+    protocol: TCP
+    name: http
+  selector:
+    app: frontend

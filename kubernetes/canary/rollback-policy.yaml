@@ -1,0 +1,153 @@
+# Automated Rollback Policy for Canary Deployments
+# This defines conditions that trigger automatic rollback
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rollback-policy
+  namespace: observability
+data:
+  rollback-policy.yaml: |
+    # Rollback Conditions
+    # If any of these conditions are met, automatically rollback canary deployment
+    
+    rollback_conditions:
+      # Error Rate Threshold
+      - name: high_error_rate
+        enabled: true
+        metric: error_rate_v2
+        operator: ">"
+        threshold: 0.01  # 1% error rate
+        duration: "2m"  # Must exceed threshold for 2 minutes
+        action: rollback
+      
+      # Latency Threshold
+      - name: high_latency
+        enabled: true
+        metric: latency_p95_v2
+        operator: ">"
+        threshold: 300  # 300ms
+        duration: "3m"
+        action: rollback
+      
+      # Request Rate Drop
+      - name: request_rate_drop
+        enabled: false
+        metric: request_rate_v2
+        operator: "<"
+        threshold: 0.5  # 50% of baseline
+        duration: "5m"
+        action: rollback
+      
+      # Availability Drop
+      - name: availability_drop
+        enabled: true
+        metric: availability_v2
+        operator: "<"
+        threshold: 99.0  # 99% availability
+        duration: "2m"
+        action: rollback
+    
+    # Rollback Actions
+    rollback_actions:
+      - name: set_traffic_to_v1
+        type: update_virtualservice
+        config:
+          virtualservice: backend-canary
+          weight_v1: 100
+          weight_v2: 0
+      
+      - name: scale_down_v2
+        type: scale_deployment
+        config:
+          deployment: backend-v2
+          replicas: 0
+      
+      - name: send_notification
+        type: webhook
+        config:
+          url: "https://hooks.slack.com/services/YOUR/WEBHOOK/URL"
+          message: "Canary deployment rolled back due to {{ .Condition }}"
+
+---
+# Prometheus Alert Rule for Automatic Rollback
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: canary-rollback-alerts
+  namespace: observability
+data:
+  canary-rollback-alerts.yml: |
+    groups:
+      - name: canary_rollback
+        interval: 30s
+        rules:
+          - alert: CanaryHighErrorRate
+            expr: |
+              (
+                sum(rate(istio_requests_total{
+                  destination_service_name="backend",
+                  destination_service_namespace="default",
+                  destination_version="v2",
+                  response_code=~"5.."
+                }[5m]))
+                /
+                sum(rate(istio_requests_total{
+                  destination_service_name="backend",
+                  destination_service_namespace="default",
+                  destination_version="v2"
+                }[5m]))
+              ) > 0.01
+            for: 2m
+            labels:
+              severity: critical
+              action: rollback
+              service: backend
+            annotations:
+              summary: "Canary deployment error rate too high - rollback required"
+              description: "Canary v2 error rate is {{ $value | humanizePercentage }} which exceeds 1% threshold"
+          
+          - alert: CanaryHighLatency
+            expr: |
+              histogram_quantile(0.95,
+                sum(rate(istio_request_duration_milliseconds_bucket{
+                  destination_service_name="backend",
+                  destination_service_namespace="default",
+                  destination_version="v2"
+                }[5m])) by (le)
+              ) > 300
+            for: 3m
+            labels:
+              severity: critical
+              action: rollback
+              service: backend
+            annotations:
+              summary: "Canary deployment latency too high - rollback required"
+              description: "Canary v2 P95 latency is {{ $value }}ms which exceeds 300ms threshold"
+          
+          - alert: CanaryAvailabilityDrop
+            expr: |
+              (
+                (
+                  sum(rate(istio_requests_total{
+                    destination_service_name="backend",
+                    destination_service_namespace="default",
+                    destination_version="v2",
+                    response_code!~"5.."
+                  }[5m]))
+                  /
+                  sum(rate(istio_requests_total{
+                    destination_service_name="backend",
+                    destination_service_namespace="default",
+                    destination_version="v2"
+                  }[5m]))
+                ) * 100
+              ) < 99.0
+            for: 2m
+            labels:
+              severity: critical
+              action: rollback
+              service: backend
+            annotations:
+              summary: "Canary deployment availability dropped - rollback required"
+              description: "Canary v2 availability is {{ $value }}% which is below 99% threshold"

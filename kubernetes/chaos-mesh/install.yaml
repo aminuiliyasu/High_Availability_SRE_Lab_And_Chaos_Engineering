@@ -1,0 +1,58 @@
+# Chaos Mesh Installation
+# Note: This is a simplified version. In production, use the official Chaos Mesh operator
+# For full installation, follow: https://chaos-mesh.org/docs/installation/installation
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: chaos-mesh
+  labels:
+    istio-injection: disabled
+
+---
+# ServiceAccount for Chaos Mesh
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: chaos-mesh
+  namespace: chaos-mesh
+
+---
+# ClusterRole for Chaos Mesh
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: chaos-mesh
+rules:
+- apiGroups: [""]
+  resources: ["pods", "nodes", "namespaces"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets", "statefulsets"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["create", "patch"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: chaos-mesh
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: chaos-mesh
+subjects:
+- kind: ServiceAccount
+  name: chaos-mesh
+  namespace: chaos-mesh
+
+---
+# Note: Full Chaos Mesh installation requires the operator and CRDs
+# This file provides the namespace and RBAC setup
+# For complete installation, run:
+# curl -sSL https://mirrors.chaos-mesh.org/latest/crd.yaml | kubectl apply -f -
+# kubectl create ns chaos-mesh
+# helm repo add chaos-mesh https://charts.chaos-mesh.org
+# helm install chaos-mesh chaos-mesh/chaos-mesh --namespace=chaos-mesh

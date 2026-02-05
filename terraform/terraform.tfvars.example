@@ -1,0 +1,18 @@
+# GCP Project Configuration
+project_id = "your-gcp-project-id"
+region     = "us-central1"
+zone       = "us-central1-a"
+
+# Cluster Configuration
+cluster_name = "sre-lab-cluster"
+
+# Node Pool Configuration
+node_machine_type         = "e2-standard-4"
+observability_machine_type = "e2-standard-4"
+min_node_count            = 2
+max_node_count            = 10
+
+# Feature Flags
+enable_istio         = true
+enable_observability = true
+enable_chaos_mesh    = true

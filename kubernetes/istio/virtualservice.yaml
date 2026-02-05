@@ -1,0 +1,78 @@
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: frontend-vs
+  namespace: default
+spec:
+  hosts:
+  - "*"
+  gateways:
+  - sre-lab-gateway
+  http:
+  - match:
+    - uri:
+        prefix: "/"
+    route:
+    - destination:
+        host: frontend
+        port:
+          number: 80
+      weight: 100
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: backend-vs
+  namespace: default
+spec:
+  hosts:
+  - backend
+  http:
+  - match:
+    - uri:
+        prefix: "/api"
+    route:
+    - destination:
+        host: backend
+        port:
+          number: 80
+      weight: 100
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+    fault:
+      # Optional: Can be used for testing
+      # delay:
+      #   percentage:
+      #     value: 10
+      #   fixedDelay: 5s
+    corsPolicy:
+      allowOrigins:
+      - "*"
+      allowMethods:
+      - GET
+      - POST
+      - PUT
+      - DELETE
+      allowHeaders:
+      - "*"
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: database-vs
+  namespace: default
+spec:
+  hosts:
+  - database
+  tcp:
+  - match:
+    - port: 5432
+    route:
+    - destination:
+        host: database
+        port:
+          number: 5432

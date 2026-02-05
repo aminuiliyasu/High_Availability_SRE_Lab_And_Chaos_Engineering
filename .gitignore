@@ -1,0 +1,77 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+.terraform.lock.hcl
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Kubernetes
+*.kubeconfig
+kubeconfig
+*.pem
+*.key
+*.crt
+*.csr
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+logs/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backup files
+*.bak
+*.backup
+*~
+
+# Secrets (if any)
+secrets/
+*.secret
+*.secret.yaml
+
+# Local test files
+test-local/
+local/
+
+# Markdown files (exclude personal notes, drafts, etc.)
+notes.md
+personal-notes.md
+draft-*.md
+*.draft.md
+internal-*.md
+private-*.md
+TODO.md
+todo.md
+scratch.md
+temp-*.md
+*.notes.md
+*.personal.md
